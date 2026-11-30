@@ -44,6 +44,8 @@ def autoselect_merge_parameters(
     ----------
     sorting_analyzer : SortingAnalyzer
         The sorting analyzer containing the units to use for parameter selection.
+        Must have the "noise_levels" extension, and when similarity_type="autoencoder",
+        meet the requirements of `compute_slay_merges` (sparse, with "waveforms").
     splitting_probability : float
         Total fraction of units to artificially split for parameter evaluation.
     similarity_type : str, default: "autoencoder"
@@ -52,19 +54,22 @@ def autoselect_merge_parameters(
         The autoencoder architecture class to instantiate and train.
         Only used when similarity_type="autoencoder".
     autoencoder_params : dict[str, Any], default: {"num_chan": 8}
-        Parameters for spike snippet extraction and autoencoder training.
-        Only used when similarity_type="autoencoder".
+        Spike snippet parameters: "num_channels" (channels per snippet, required),
+        "ms_before", and "ms_after". Only used when similarity_type="autoencoder".
     model_path : str or None, default: None
-        Path to a saved autoencoder model to load. Only used when similarity_type="autoencoder".
+        Path to a saved autoencoder model. If the file exists it is loaded; otherwise a
+        new autoencoder is trained on the split analyzer and saved there.
+        Only used when similarity_type="autoencoder".
     similarity_threshold : float, default: 0.4
         Minimum similarity threshold for considering unit pairs as merge candidates.
     correlogram_params : dict[str, Any], default: None
-        Parameters for computing cross-correlograms, passed to SpikeInterface.
+        Parameters for computing cross-correlograms, passed to SpikeInterface. Required
+        if the SortingAnalyzer does not have the correlograms extension.
     maximum_contamination : float, default: 0.15
         Maximum acceptable contamination threshold for refractory period violations.
     parameter_combinations : list[dict] or None, default: None
         Pre-defined parameter combinations to evaluate. If None, generates a default
-        grid over k1, k2, and merge_threshold values.
+        grid over k1, k2, and merge_threshold values. Modified in place.
     random_seed : int, default: 0
         Random seed for reproducibility of artificial splits.
 
@@ -77,10 +82,11 @@ def autoselect_merge_parameters(
         and "recall" from the artificial split evaluation.
     split_analyzer : SortingAnalyzer
         The sorting analyzer with artificial splits applied.
-    split_ids : dict[int, list[int]]
+    split_ids : dict[unit_id, list[unit_id]]
         Maps each original unit ID to the two new unit IDs created by its split.
-    split_types : dict[int, str]
-        Maps each original unit ID to the split strategy used.
+    split_types : dict[unit_id, str]
+        Maps each original unit ID to the split strategy used
+        ("burst", "amplitude", "drift", or "random").
     """
     # compute metric for an analyzer with artificial splits
     split_analyzer, split_ids, split_types = make_artificial_splits(
@@ -120,6 +126,8 @@ def autoselect_merge_parameters(
         autoselected_parameters = parameter_combinations[
             pareto_indices[0]
         ]  # parameter combinations are ordered from most to least conservative. pick most conservative parameters if we can't distinguish by artificial split performance
+    autoselected_parameters.pop("percent_merged", None)
+    autoselected_parameters.pop("recall", None)
 
     return (
         autoselected_parameters,

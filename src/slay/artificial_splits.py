@@ -30,9 +30,11 @@ def make_artificial_splits(
     Parameters
     ----------
     sorting_analyzer : SortingAnalyzer
-        The sorting analyzer containing units to split.
+        The sorting analyzer containing units to split. Must have the
+        "correlograms" extension and the extensions required for SNR
+        ("noise_levels", "templates"). "spike_amplitudes" is computed if missing.
     splitting_probability : float
-        Total fraction of units to split. Each of the four split strategies
+        Total fraction of all units to split. Each of the four split strategies
         receives an equal share (splitting_probability / 4).
     random_seed : int, default: 0
         Random seed for reproducibility.
@@ -176,7 +178,8 @@ def get_drift_splits(
     sorting_analyzer : SortingAnalyzer
         The sorting analyzer containing the units to split.
     splitting_probability : float
-        The proportion of splittable units to split (0-1).
+        The proportion of all units in `sorting_analyzer` to split (0-1),
+        capped at the number of split candidates.
     splittable_ids : array-like of unit_id, optional
         Specific unit IDs to consider for splitting. If None, all units in
         `sorting_analyzer` are considered.
@@ -278,7 +281,8 @@ def get_amplitude_splits(
         The sorting analyzer containing the units to split. The "spike_amplitudes"
         extension is computed automatically if not already present.
     splitting_probability : float
-        The proportion of splittable units to split (0-1).
+        The proportion of all units in `sorting_analyzer` to split (0-1),
+        capped at the number of split candidates.
     splittable_ids : array-like of unit_id, optional
         Specific unit IDs to consider for splitting. If None, all units in
         `sorting_analyzer` are considered.
@@ -360,7 +364,8 @@ def get_burst_splits(
     sorting_analyzer : SortingAnalyzer
         The sorting analyzer containing the units to split.
     splitting_probability : float
-        The proportion of splittable units to split (0-1).
+        The proportion of all units in `sorting_analyzer` to split (0-1),
+        capped at the number of split candidates.
     splittable_ids : array-like of unit_id, optional
         Specific unit IDs to consider for splitting. If None, all units in
         `sorting_analyzer` are considered.
@@ -438,7 +443,8 @@ def get_random_splits(
     sorting_analyzer : SortingAnalyzer
         The sorting analyzer containing the units to split.
     splitting_probability : float
-        The proportion of splittable units to split (0-1).
+        The proportion of all units in `sorting_analyzer` to split (0-1),
+        capped at the number of split candidates.
     splittable_ids : array-like of unit_id, optional
         Specific unit IDs to consider for splitting. If None, all units in
         `sorting_analyzer` are considered.

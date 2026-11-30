@@ -22,32 +22,31 @@ def extract_spike_snippets(
 ) -> tuple[torch.Tensor, NDArray[np.int_]]:
     """
     Extracts spike snippets from a SpikeInterface SortingAnalyzer for training
-    a convolutional autoencoder that learns waveform shape features.
+    an autoencoder that learns waveform shape features.
 
-    The first channel in each snippet is the channel with peak amplitude, and the
-    remaining channels are ordered by distance from the peak channel. This removes
-    info about the absolute position of the spikes, so the autoencoder can focus only
-    on waveform shape.
+    For each unit, the num_channels_in_snippet channels closest to the
+    unit's template peak channel are ordered by distance, with the peak channel first.
+    This removes info about the absolute position of the spikes, so the autoencoder can
+    focus only on waveform shape.
 
-    Spike waveforms are extracted directly from the recording using the spike times
-    from the "random_spikes" extension.
+    Snippets are cropped from the "waveforms" extension around the spike peak.
 
     Args:
-        sorting_analyzer (SortingAnalyzer): A SpikeInterface SortingAnalyzer object.
-            Must have the following extensions computed:
-                - "templates": Average waveforms per unit (used for channel selection)
-                - "random_spikes": Random spike selection for training
-        autoencoder_params (dict): Autoencoder configuration parameters:
-            - n_chan (int): Total number of channels on the probe.
-            - num_chan (int): Number of channels to include in each spike snippet.
-            - ms_before (float, optional): Milliseconds before spike peak. Defaults to 1.0.
-            - ms_after (float, optional): Milliseconds after spike peak. Defaults to 2.0.
+        sorting_analyzer (SortingAnalyzer): A sparse SpikeInterface SortingAnalyzer.
+            Must have the "templates", "random_spikes" and "waveforms" extensions
+            computed. Each unit's sparsity must have at least
+            num_channels_in_snippet channels.
+        num_samples_before (int): Number of samples before the spike peak.
+        num_samples_after (int): Number of samples after the spike peak.
+        num_samples_total (int): Total number of samples per snippet (unused).
+        num_channels_in_snippet (int): Number of channels in each snippet.
 
     Returns:
-        spikes (torch.Tensor): Extracted spike snippets with shape
-            (# snippets, 1, # channels, # timepoints). This Tensor lives on the GPU
+        spikes (torch.Tensor): Flattened spike snippets with shape
+            (# snippets, # timepoints * # channels). This Tensor lives on the GPU
             if available.
-        unit_ids (NDArray): Unit labels of spike snippets with shape (# snippets).
+        spike_labels (NDArray): Unit indices (positions in sorting_analyzer.unit_ids)
+            of spike snippets with shape (# snippets).
     """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -155,7 +154,7 @@ class AE(nn.Module):
     Args:
         zDim (int): Dimensionality of the latent space. Defaults to 15.
         num_chan (int): Number of channels in each spike snippet. Defaults to 8.
-        num_samp (int): Number of time samples in each spike snippet. Defaults to 40.
+        num_samples (int): Number of time samples in each spike snippet. Defaults to 40.
         n_units_l1 (int): Number of units in the first hidden layer of the encoder
             (and last of the decoder). Defaults to 600.
         n_units_l2 (int): Number of units in the second hidden layer of the encoder
@@ -214,7 +213,7 @@ def train_autoencoder(
     Trains the given autoencoder on spike snippets.
 
     Args:
-        spikes (torch.Tensor): Spike snippets with shape (n_spikes, num_chan * num_samp).
+        spikes (torch.Tensor): Spike snippets with shape (n_spikes, num_samples * num_chan).
         cl_ids (NDArray): Cluster IDs for each spike snippet, used for stratified
             train/test splitting and balanced batch sampling.
         model (nn.Module): Autoencoder model to train (modified in-place).
@@ -226,8 +225,8 @@ def train_autoencoder(
 
     Returns:
         model (nn.Module): The trained autoencoder.
-        spk_data (SpikeDataset): The full spike dataset used for training/testing.
-        test_indices (NDArray): Indices of the test set in spk_data. Only returned
+        spk_data (SpikeDataset): The training split (80%) of the spike snippets.
+        test_indices (NDArray): Indices of the test set in spikes. Only returned
             if return_inds=True.
     """
     device, spk_data, train_indices, test_indices, train_loader, test_loader = (
@@ -297,14 +296,15 @@ def compute_autoencoder_similarity(
     are penalized by the geometric mean of their cross-decay ratios.
 
     Args:
-        sorting_analyzer (SortingAnalyzer): SpikeInterface SortingAnalyzer containing
-            unit templates and metadata. Must have 'templates' and 'random_spikes'
-            extensions computed.
+        sorting_analyzer (SortingAnalyzer): SpikeInterface SortingAnalyzer. Must have
+            the 'templates' extension computed (plus the extensions required by
+            extract_spike_snippets if spike_dataset is None).
         autoencoder (nn.Module): Trained autoencoder model.
-        autoencoder_params (dict): Autoencoder configuration. Must include "num_chan"
-            (number of channels per snippet). Defaults to {"num_chan": 8}.
-        spike_dataset (SpikeDataset, optional): Pre-extracted spike dataset. If None,
-            snippets are extracted from the sorting_analyzer. Defaults to None.
+        autoencoder_params (dict): Autoencoder configuration, only used to extract
+            snippets when spike_dataset is None. Defaults to {"num_chan": 8}.
+        spike_dataset (SpikeDataset, optional): Pre-extracted spike dataset whose
+            labels are unit indices. If None, snippets are extracted from the
+            sorting_analyzer. Defaults to None.
         zDim (int, optional): Latent dimensionality of the autoencoder. Defaults to 15.
 
     Returns:

@@ -17,12 +17,14 @@ def base_algo(
         state_ratio (float, optional): The geometric ratio between the firing rates of
             adjacent HMM states. Defaults to 5, which seems appropriate empirically.
         gamma (float, optional): The cost coefficient of state transitions. Transition cost
-            is 0 if transitioning to a lower state and gamma*(j-i) if transitioning
-            to a higher state. Defaults to 0.3, which seems appropriate empirically.
+            is 0 if transitioning to a lower state and gamma*(j-i)*ln(n) if transitioning
+            to a higher state, where n is the number of inter-spike intervals. Defaults to 0.3, which seems appropriate empirically.
 
     Returns:
-        bursts (pd.DataFrame): Onset and offsets of detected bursts.
-        q (NDArray): The inferred optimal state sequence.
+        bursts (pd.DataFrame): Level ("level"), onset ("start") and offset ("end") of
+            detected bursts.
+        q (NDArray): The inferred optimal state sequence, one state per inter-spike
+            interval.
     """
     q, _ = find_sequence(spike_times, state_ratio, gamma)
     bursts: pd.DataFrame = create_output(spike_times, q)
@@ -37,21 +39,24 @@ def find_bursts(
 ) -> tuple[pd.DataFrame, NDArray[np.int_], NDArray[np.float64]]:
     """
     Uses our EM-Kleinberg algorithm to iteratively estimate HMM state firing rates
-    and the optimal state sequence, and returns an interpretable output.
+    and the optimal state sequence, and returns an interpretable output. Duplicate
+    spikes (within 10/30000 s of the previous spike) are removed first.
 
     Args:
         spike_times (NDArray): Spike times in seconds.
         state_ratio (float, optional): The geometric ratio between the firing rates of
             adjacent HMM states. Defaults to 5, which seems appropriate empirically.
         gamma (float, optional): The cost coefficient of state transitions. Transition cost
-            is 0 if transitioning to a lower state and gamma*(j-i) if transitioning
-            to a higher state. Defaults to 0.3, which seems appropriate empirically.
+            is 0 if transitioning to a lower state and gamma*(j-i)*ln(n) if transitioning
+            to a higher state, where n is the number of inter-spike intervals. Defaults to 0.3, which seems appropriate empirically.
         max_iter (int, optional): The maximum number of EM iterations to run. Defaults to 5.
 
     Returns:
-        bursts (pd.DataFrame): Onset and offsets of detected bursts.
-        q (NDArray): The inferred optimal state sequence.
-        a (NDArray): The inferred HMM state firing rates.
+        bursts (pd.DataFrame): Level ("level"), onset ("start") and offset ("end") of
+            detected bursts.
+        q (NDArray): The inferred optimal state sequence, one state per inter-spike
+            interval.
+        a (NDArray): The inferred HMM state firing rates, up to the highest used state.
     """
     spike_times = np.unique(spike_times)  # remove exact duplicates
     # if two spikes are within 5/30000 seconds, remove the second one
@@ -105,12 +110,13 @@ def find_sequence(
         state_ratio (float): The geometric ratio between the firing rates of
             adjacent HMM states.
         gamma (float): The cost coefficient of state transitions. Transition cost
-            is 0 if transitioning to a lower state and gamma*(j-i) if transitioning
-            to a higher state.
+            is 0 if transitioning to a lower state and gamma*(j-i)*ln(n) if transitioning
+            to a higher state, where n is the number of inter-spike intervals.
         frs (NDArray, optional): Preset firing rates for each state.
 
     Returns:
-        q (NDArray): The inferred optimal state sequence.
+        q (NDArray): The inferred optimal state sequence, one state per inter-spike
+            interval.
         frs (NDArray): HMM state firing rates. This is the same as the input
             parameter if provided. Otherwise, it is calculated from the baseline
             spike rate and `state_ratio`.
@@ -178,10 +184,11 @@ def create_output(
 
     Args:
         spike_times (NDArray): Spike times in seconds.
-        q (NDArray): Inferred state sequence.
+        q (NDArray): Inferred state sequence, one state per inter-spike interval.
 
     Returns:
-        bursts (pd.DataFrame): Onset and offsets of detected bursts.
+        bursts (pd.DataFrame): Level ("level"), onset ("start") and offset ("end") of
+            detected bursts.
     """
     # calculate output size
     prev_q = -1

@@ -56,13 +56,13 @@ To ensure compatibility with any recording hardware and spike sorter, SLAy opera
 
 ```python
 sorting_analyzer = si.create_sorting_analyzer(
-    sorting, 
+    sorting,
     recording_preprocessed,
-    format="binary_folder",         # change if desired
+    format="binary_folder",  # change if desired
     folder="/my_sorting_analyzer",
-    method="closest_channels",      # sparsity, see note above
-    num_channels=8,                 # must be >= autoencoder num_chan
-    **job_kwargs
+    method="closest_channels",  # sparsity, see note above
+    num_channels=8,  # must be >= autoencoder num_chan
+    **job_kwargs,
 )
 ```
 
@@ -71,20 +71,17 @@ Otherwise, you can use SpikeInterface's `read_XXX` functions (see a [full list](
 ```python
 import spikeinterface.full as si
 
-recording_preprocessed = si.read_spikeglx(
-    recording_folder,
-    stream_id="imec0.ap"    
-)
+recording_preprocessed = si.read_spikeglx(recording_folder, stream_id="imec0.ap")
 sorting = si.read_phy(phy_folder, exclude_cluster_groups=["noise", "mua"])
 
 sorting_analyzer = si.create_sorting_analyzer(
-    sorting, 
+    sorting,
     recording_preprocessed,
-    format="binary_folder",         # change if desired
+    format="binary_folder",  # change if desired
     folder="/my_sorting_analyzer",
-    method="closest_channels",      # sparsity, see note above
-    num_channels=8,                 # must be >= autoencoder num_chan
-    **job_kwargs
+    method="closest_channels",  # sparsity, see note above
+    num_channels=8,  # must be >= autoencoder num_chan
+    **job_kwargs,
 )
 ```
 
@@ -98,7 +95,9 @@ sorting_analyzer.compute("random_spikes", method="uniform", max_spikes_per_unit=
 sorting_analyzer.compute("waveforms", **job_kwargs)
 sorting_analyzer.compute("templates", **job_kwargs)
 
-sorting_analyzer.compute("correlograms", window_ms=100, bin_ms=1.) # change to match your brain region/animal model, we recommend <= 2 ms and >= 0.5 ms
+sorting_analyzer.compute(
+    "correlograms", window_ms=100, bin_ms=1.0
+)  # change to match your brain region/animal model, we recommend <= 2 ms and >= 0.5 ms
 
 sorting_analyzer.compute("quality_metrics", metric_names=["snr", "firing_rate"])
 ```
@@ -155,9 +154,7 @@ If you don't want to use autoencoder-based waveform similarity (e.g., if you don
 
 ```python
 merges, sorting_analyzer, slay_metrics = compute_slay_merges(
-    sorting_analyzer,
-    model_path="save/path/for/autoencoder.pt",
-    similarity_type="l2"
+    sorting_analyzer, model_path="save/path/for/autoencoder.pt", similarity_type="l2"
 )
 ```
 
@@ -170,16 +167,16 @@ If you do not want to use autoencoder-based waveform similarity or automatic par
 from spikeinterface.curation import compute_merge_unit_groups
 
 merges = compute_merge_unit_groups(
-    sorting_analyzer, 
+    sorting_analyzer,
     preset="slay",
     steps_params={"slay_score": {"k1": 0.25, "k2": 1.0, "slay_threshold": 0.5}},
-    resolve_graph=True      # find multi-way merges (>2 units)
+    resolve_graph=True,  # find multi-way merges (>2 units)
 )
 merged_sorting_analyzer = sorting_analyzer.merge_units(
     merges,
-    censor_ms=5/30000,      # remove duplicate spikes
+    censor_ms=5 / 30000,  # remove duplicate spikes
     format="binary_folder",
-    folder="/my_merged_sorting_analyzer"
+    folder="/my_merged_sorting_analyzer",
 )
 ```
 

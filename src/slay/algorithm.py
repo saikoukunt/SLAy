@@ -47,8 +47,9 @@ def compute_slay_merges(
     Compute unit merges using the SLAy algorithm.
 
     Identifies units that should be merged based on spike waveform similarity,
-    cross-correlogram metrics, and refractory period violations. Required extensions
-    are computed automatically if not already present. Supports two similarity
+    cross-correlogram metrics, and refractory period violations. The "random_spikes",
+    "templates", and "correlograms" extensions (and "noise_levels" when
+    merge_parameters="auto") are computed if not already present. Supports two similarity
     computation methods: autoencoder-based and L2-based template similarity. By default,
     parameters are selected automatically, but can be specified manually through
     the `merge_parameters` argument.
@@ -56,7 +57,10 @@ def compute_slay_merges(
     Parameters
     ----------
     sorting_analyzer : SortingAnalyzer
-        The SpikeInterface sorting analyzer to compute merges for.
+        The SpikeInterface sorting analyzer to compute merges for. When
+        similarity_type="autoencoder", it must be sparse, have the "waveforms"
+        extension computed, and each unit's sparsity must include at least
+        autoencoder_params["num_channels"] channels.
     merge_parameters : dict[str, float] or "auto" or None, default: "auto"
         Dictionary containing merge weights "k1", "k2", and "merge_threshold", or "auto"
         to automatically select optimal parameters using artificial splits, or None to
@@ -67,8 +71,10 @@ def compute_slay_merges(
     max_distance : int, default: 100
         Maximum Euclidean distance (in probe units) between peak channel locations
         for a merge to be considered.
-    autoencoder_params : dict[str, Any], default: {"num_chan": 8}
-        Parameters for spike snippet extraction and autoencoder training.
+    autoencoder_params : dict[str, Any], default: {"num_channels": 8}
+        Spike snippet parameters: "num_channels" (channels per snippet, required),
+        "ms_before" (default 1/3) and "ms_after" (default 1.0). The snippet window
+        must fit within the "waveforms" extension window.
         Only used when similarity_type="autoencoder".
     autoencoder_architecture : type, default: AE
         The autoencoder architecture class to use for similarity computation.
@@ -82,12 +88,14 @@ def compute_slay_merges(
         If True, trains a new autoencoder even if a saved model exists at model_path.
         Only used when similarity_type="autoencoder".
     model_path : str or None, default: None
-        Path to save/load a trained autoencoder model. If provided and the file exists,
-        loads the saved model instead of training (unless retrain_autoencoder=True).
-        Required when similarity_type="autoencoder".
-    correlogram_params : dict[str, Any], default: None
-        Parameters for computing cross-correlograms, passed to SpikeInterface. If None,
-        parameters will be extracted from the SortingAnalyzer correlograms extension.
+        Path to save/load a trained autoencoder model. If the file exists, loads the
+        saved model instead of training (unless retrain_autoencoder=True); otherwise
+        the newly trained model is saved there. Required when similarity_type="autoencoder".
+    correlogram_params : dict[str, Any], default: {}
+        Parameters for computing cross-correlograms, passed to SpikeInterface. If
+        specified "window_ms" or "bin_ms" differ from the existing correlograms extension,
+        correlograms are recomputed. Required if the SortingAnalyzer does not
+        have an existing correlograms extension.
     maximum_contamination : float, default: 0.15
         Maximum acceptable contamination threshold for refractory period violations.
     similarity_type : str, default: "autoencoder"
@@ -97,7 +105,7 @@ def compute_slay_merges(
 
     Returns
     -------
-    merges : list[list[int]]
+    merges : list[list[Any]]
         List of merge groups, where each group is a list of unit IDs to merge together.
     sorting_analyzer : SortingAnalyzer
         The input sorting analyzer (potentially modified with new extensions).
@@ -111,7 +119,8 @@ def compute_slay_merges(
     Raises
     ------
     ValueError
-        If similarity_type="autoencoder" and model_path is not provided.
+        If similarity_type="autoencoder" and model_path is not provided, or if
+        correlogram_params is empty and the SortingAnalyzer has no correlograms extension.
     NotImplementedError
         If an unknown similarity_type is provided.
     """

@@ -15,6 +15,7 @@ def compute_final_metric(
 ) -> NDArray[np.floating]:
     """
     Compute the final merge metric combining similarity, CCG metric, and refractory penalty.
+    The diagonal is set to 0.
 
     Parameters
     ----------
@@ -30,7 +31,7 @@ def compute_final_metric(
     Returns
     -------
     NDArray[np.floating]
-        The final merge metric matrix.
+        The final merge metric matrix, similarity + k1 * ccg_metric - k2 * refractory_penalty.
     """
     final_metric = (
         similarity
@@ -54,18 +55,21 @@ def compute_ccg_metric(
     Parameters
     ----------
     sorting_analyzer : SortingAnalyzer
-        The sorting analyzer containing unit information.
+        The sorting analyzer, used for the number of units.
     ccgs : NDArray[np.floating]
-        3D array of cross-correlograms with shape (n_units, n_units, n_bins).
+        3D array of cross-correlograms with shape (n_units, n_units, n_bins), as returned
+        by the "correlograms" extension.
     bin_size_ms : float
         The bin size of the correlograms in milliseconds.
     pair_mask : NDArray[np.bool_]
-        Boolean mask indicating which unit pairs to compute metrics for.
+        Boolean mask of shape (n_units, n_units) indicating which unit pairs to compute
+        metrics for.
 
     Returns
     -------
     NDArray[np.floating]
-        Matrix of cross-correlogram significance metrics for each unit pair.
+        Symmetric (n_units, n_units) matrix of cross-correlogram significance metrics.
+        Pairs outside `pair_mask` are 0.
     """
     unit_ids = sorting_analyzer.unit_ids
     ccg_metric = np.zeros((len(unit_ids), len(unit_ids)))
@@ -105,20 +109,23 @@ def compute_refractory_penalty(
     Parameters
     ----------
     sorting_analyzer : SortingAnalyzer
-        The sorting analyzer containing unit information.
+        The sorting analyzer, used for the number of units.
     ccgs : NDArray[np.floating]
-        3D array of auto/cross-correlograms with shape (n_units, n_units, n_bins).
+        3D array of auto/cross-correlograms with shape (n_units, n_units, n_bins), as
+        returned by the "correlograms" extension.
     bin_size_ms : float
         The bin size of the correlograms in milliseconds.
     maximum_contamination : float
-        The maximum acceptable contamination threshold.
+        The maximum acceptable contamination fraction.
     pair_mask : NDArray[np.bool_]
-        Boolean mask indicating which unit pairs to compute penalties for.
+        Boolean mask of shape (n_units, n_units) indicating which unit pairs to compute
+        penalties for.
 
     Returns
     -------
     NDArray[np.floating]
-        Matrix of refractory period violation penalties for each unit pair.
+        Symmetric (n_units, n_units) matrix of refractory period violation penalties.
+        Pairs outside `pair_mask` are 0.
     """
     unit_ids = sorting_analyzer.unit_ids
     refractory_penalty = np.zeros((len(unit_ids), len(unit_ids)))
@@ -243,7 +250,7 @@ def _sliding_RP_viol_pair(
     accept_threshold: float = 0.15,
 ) -> float:
     """
-    Calculate the sliding refractory period violation confidence for a cluster.
+    Calculate the sliding refractory period violation penalty for a cluster pair.
 
     Adapted from the SpikeInterface/IBL sliding RP metric, but the baseline rate is
     based on the maximum rate of the smoothed correlogram, instead of the rate at 2s
@@ -252,16 +259,17 @@ def _sliding_RP_viol_pair(
     Parameters
     ----------
     ccg : NDArray[np.floating]
-        The auto-correlogram of the cluster.
+        The cross-correlogram of the cluster pair.
     bin_size_ms : float
         The width in ms of the bin size of the input ccgs.
     accept_threshold : float, default: 0.15
-        The minimum ccg firing rate in Hz.
+        The maximum acceptable contamination fraction.
 
     Returns
     -------
     refractory_penalty : float
-        The refractory period violation confidence for the cluster.
+        1 minus the maximum confidence (over tested refractory periods) that
+        contamination is below `accept_threshold`.
     """
     # create various refractory periods sizes to test (between 0 and 20x bin size)
     all_refractory_periods = np.arange(0, 21 * bin_size_ms, bin_size_ms) / 1000
