@@ -5,7 +5,7 @@ from spikeinterface.core.sorting_tools import (
     generate_unit_ids_for_split,
     spike_vector_to_indices,
 )
-from spikeinterface.qualitymetrics import compute_quality_metrics
+from spikeinterface.metrics import compute_quality_metrics
 
 from slay.metrics import _sliding_RP_viol_pair
 
