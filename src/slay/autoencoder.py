@@ -6,11 +6,11 @@ import torch
 import torch.nn as nn
 from numpy.typing import NDArray
 from sklearn.model_selection import train_test_split
-from spikeinterface.core import SortingAnalyzer, get_template_extremum_channel
+from spikeinterface.core import SortingAnalyzer
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from tqdm import tqdm
 
-from .utils import get_channels_by_distance
+from .utils import get_closest_channels
 
 
 def extract_spike_snippets(
@@ -64,10 +64,13 @@ def extract_spike_snippets(
     if waveforms_ext is None:
         raise ValueError("SortingAnalyzer must have 'waveforms' extension computed.")
 
-    unit_ids_list = sorting_analyzer.unit_ids
-    peak_chans = get_template_extremum_channel(
-        sorting_analyzer, peak_sign="both", outputs="index"
+    if sorting_analyzer.sparsity is None:
+        raise ValueError("SortingAnalyzer must be sparse (sparse=True).")
+
+    peak_chans = templates_ext.get_data(outputs="Templates").get_main_channels(
+        peak_sign="both", outputs="index", with_dict=True
     )
+    channel_locations = sorting_analyzer.recording.get_channel_locations()
     sampling_frequency = sorting_analyzer.recording.get_sampling_frequency()
     spike_time_idx = round(
         waveforms_ext.params["ms_before"] * sampling_frequency / 1000
@@ -75,21 +78,22 @@ def extract_spike_snippets(
 
     spikes = []
     spike_labels = []
-    for unit_idx in tqdm(range(len(unit_ids_list)), desc="Extracting snippets"):
-        desired_channels = get_channels_by_distance(
-            peak_chans[unit_ids_list[unit_idx]],
-            sorting_analyzer,
+    for unit_idx, unit_id in enumerate(
+        tqdm(sorting_analyzer.unit_ids, desc="Extracting snippets")
+    ):
+        sparse_channels = sorting_analyzer.sparsity.unit_id_to_channel_indices[unit_id]
+        if len(sparse_channels) < num_channels_in_snippet:
+            raise ValueError(
+                f"SortingAnalyzer sparsity only has {len(sparse_channels)} channels for unit {unit_id}, but needs {num_channels_in_snippet}. Recreate SortingAnalyzer with method='closest_channels', num_channels={num_channels_in_snippet}."
+            )
+
+        idx = get_closest_channels(
+            channel_locations[sparse_channels],
+            np.flatnonzero(sparse_channels == peak_chans[unit_id])[0],
             num_channels_in_snippet,
         )
-        analyzer_channels = sorting_analyzer.sparsity.unit_id_to_channel_ids[
-            unit_ids_list[unit_idx]
-        ]
-        sorter = np.argsort(analyzer_channels)
-        idx = sorter[
-            np.searchsorted(analyzer_channels, desired_channels, sorter=sorter)
-        ]
 
-        snippets = waveforms_ext.get_waveforms_one_unit(unit_ids_list[unit_idx])
+        snippets = waveforms_ext.get_waveforms_one_unit(unit_id)
         snippets = snippets[
             :,
             spike_time_idx - num_samples_before : spike_time_idx + num_samples_after,
@@ -324,8 +328,8 @@ def compute_autoencoder_similarity(
     unit_ids = sorting_analyzer.unit_ids
     n_units = len(unit_ids)
 
-    peak_chans = get_template_extremum_channel(
-        sorting_analyzer, peak_sign="both", outputs="index"
+    peak_chans = templates_ext.get_data(outputs="Templates").get_main_channels(
+        peak_sign="both", outputs="index", with_dict=True
     )
 
     # Calculate latent representations of spikes
