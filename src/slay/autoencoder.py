@@ -1,3 +1,4 @@
+import warnings
 from typing import Any
 
 import numpy as np
@@ -34,8 +35,8 @@ def extract_spike_snippets(
     Args:
         sorting_analyzer (SortingAnalyzer): A sparse SpikeInterface SortingAnalyzer.
             Must have the "templates", "random_spikes" and "waveforms" extensions
-            computed. Each unit's sparsity must have at least
-            num_channels_in_snippet channels.
+            computed. Units whose sparsity has fewer than
+            num_channels_in_snippet channels are skipped with a warning.
         num_samples_before (int): Number of samples before the spike peak.
         num_samples_after (int): Number of samples after the spike peak.
         num_samples_total (int): Total number of samples per snippet (unused).
@@ -75,14 +76,14 @@ def extract_spike_snippets(
 
     spikes = []
     spike_labels = []
+    skipped_units = []
     for unit_idx, unit_id in enumerate(
         tqdm(sorting_analyzer.unit_ids, desc="Extracting snippets")
     ):
         sparse_channels = sorting_analyzer.sparsity.unit_id_to_channel_indices[unit_id]
         if len(sparse_channels) < num_channels_in_snippet:
-            raise ValueError(
-                f"SortingAnalyzer sparsity only has {len(sparse_channels)} channels for unit {unit_id}, but needs {num_channels_in_snippet}. Recreate SortingAnalyzer with method='closest_channels', num_channels={num_channels_in_snippet}."
-            )
+            skipped_units.append(unit_id)
+            continue
 
         idx = get_closest_channels(
             channel_locations[sparse_channels],
@@ -98,6 +99,16 @@ def extract_spike_snippets(
         ]
         spikes.append(snippets)
         spike_labels.append(np.array([unit_idx] * snippets.shape[0]))
+
+    if not spikes:
+        raise ValueError(
+            f"SortingAnalyzer sparsity has fewer than {num_channels_in_snippet} channels for every unit. Lower num_channels in the autoencoder_params dict or recreate SortingAnalyzer with method='closest_channels', num_channels={num_channels_in_snippet}."
+        )
+
+    if skipped_units:
+        warnings.warn(
+            f"Skipping {len(skipped_units)} units that have fewer than {num_channels_in_snippet} channels in the SortingAnalyzer sparsity: {skipped_units}. To include them, lower num_channels in the autoencoder_params dict or recreate SortingAnalyzer with method='closest_channels', num_channels={num_channels_in_snippet}."
+        )
 
     spikes = np.concatenate(spikes)
     spikes = spikes.reshape(spikes.shape[0], -1)
@@ -277,7 +288,7 @@ def compute_autoencoder_similarity(
     sorting_analyzer: SortingAnalyzer,
     autoencoder: nn.Module,
     autoencoder_params: dict[str, Any] = {
-        "num_chan": 8,
+        "num_channels": 8,
     },
     spike_dataset: SpikeDataset = None,
     zDim: int = 15,
@@ -299,7 +310,8 @@ def compute_autoencoder_similarity(
             extract_spike_snippets if spike_dataset is None).
         autoencoder (nn.Module): Trained autoencoder model.
         autoencoder_params (dict): Autoencoder configuration, only used to extract
-            snippets when spike_dataset is None. Defaults to {"num_chan": 8}.
+            snippets when spike_dataset is None: "num_channels" (required),
+            "ms_before" and "ms_after" (optional). Defaults to {"num_channels": 8}.
         spike_dataset (SpikeDataset, optional): Pre-extracted spike dataset whose
             labels are unit indices. If None, snippets are extracted from the
             sorting_analyzer. Defaults to None.
@@ -313,7 +325,8 @@ def compute_autoencoder_similarity(
 
     if spike_dataset is None:
         spike_snippets, unit_ids = extract_spike_snippets(
-            sorting_analyzer, autoencoder_params
+            sorting_analyzer,
+            *compute_snippet_size(sorting_analyzer, autoencoder_params),
         )
         spike_dataset = SpikeDataset(spike_snippets, unit_ids)
 
@@ -359,11 +372,12 @@ def compute_autoencoder_similarity(
     # Calculate cluster centroids (mean latent representation for each unit)
     unit_centroids = np.zeros((n_units, zDim))
     unit_spreads = np.zeros(n_units)
+    has_spikes = np.zeros(n_units, dtype=bool)
     for unit_idx in range(n_units):
         unit_mask = spike_labels == unit_idx
-        if np.sum(unit_mask) > 0:
+        if np.any(unit_mask):
+            has_spikes[unit_idx] = True
             unit_centroids[unit_idx] = np.mean(spike_latents[unit_mask], axis=0)
-        if np.sum(unit_mask) > 0:
             diffs = spike_latents[unit_mask] - unit_centroids[unit_idx]
             unit_spreads[unit_idx] = np.mean(np.sqrt(np.sum(diffs**2, axis=1)))
 
@@ -372,7 +386,12 @@ def compute_autoencoder_similarity(
 
     # Calculate similarity -- ref_dist is scaled to 0.6 similarity
     ref_dists = unit_spreads[:, None] + unit_spreads[None, :]
-    autoencoder_similarity = np.exp(-centroid_distances / (2 * ref_dists))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        autoencoder_similarity = np.exp(-centroid_distances / (2 * ref_dists))
+
+    # Zero out similarity for units without spikes (e.g. skipped during snippet extraction)
+    autoencoder_similarity[~has_spikes, :] = 0
+    autoencoder_similarity[:, ~has_spikes] = 0
 
     # Zero out self-similarity
     np.fill_diagonal(autoencoder_similarity, 0)

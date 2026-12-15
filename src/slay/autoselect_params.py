@@ -22,7 +22,7 @@ def autoselect_merge_parameters(
     similarity_type: str = "autoencoder",
     autoencoder_architecture: type = AE,
     autoencoder_params: dict[str, Any] = {
-        "num_chan": 8,
+        "num_channels": 8,
     },
     model_path: str = None,
     similarity_threshold: float = 0.4,
@@ -53,7 +53,7 @@ def autoselect_merge_parameters(
     autoencoder_architecture : type, default: AE
         The autoencoder architecture class to instantiate and train.
         Only used when similarity_type="autoencoder".
-    autoencoder_params : dict[str, Any], default: {"num_chan": 8}
+    autoencoder_params : dict[str, Any], default: {"num_channels": 8}
         Spike snippet parameters: "num_channels" (channels per snippet, required),
         "ms_before", and "ms_after". Only used when similarity_type="autoencoder".
     model_path : str or None, default: None
