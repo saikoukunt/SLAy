@@ -420,13 +420,17 @@ def _create_dataloaders(spikes, cl_ids, batch_size):
 
     labels = cl_ids
 
-    train_indices, test_indices, _, _ = train_test_split(
-        np.arange(len(spikes)),
-        labels,
-        stratify=labels,
+    # stratified splitting needs >= 2 spikes per unit: units with a single spike go to the train set only
+    unit_labels, unit_counts = np.unique(labels, return_counts=True)
+    is_single = np.isin(labels, unit_labels[unit_counts < 2])
+    all_indices = np.arange(len(spikes))
+    train_indices, test_indices = train_test_split(
+        all_indices[~is_single],
+        stratify=labels[~is_single],
         test_size=0.2,
         random_state=42,
     )
+    train_indices = np.concatenate([train_indices, all_indices[is_single]])
     train_labels, train_counts = np.unique(labels[train_indices], return_counts=True)
     test_labels, test_counts = np.unique(labels[test_indices], return_counts=True)
 
