@@ -66,11 +66,9 @@ def extract_spike_snippets(
     if sorting_analyzer.sparsity is None:
         raise ValueError("SortingAnalyzer must be sparse (sparse=True).")
 
-    peak_chans = templates_ext.get_data(outputs="Templates").get_main_channels(
-        peak_sign="both", outputs="index", with_dict=True
-    )
-    channel_locations = sorting_analyzer.recording.get_channel_locations()
-    sampling_frequency = sorting_analyzer.recording.get_sampling_frequency()
+    peak_chans = sorting_analyzer.get_main_channels(outputs="index", with_dict=True)
+    channel_locations = sorting_analyzer.get_channel_locations()
+    sampling_frequency = sorting_analyzer.sampling_frequency
     spike_time_idx = round(
         waveforms_ext.params["ms_before"] * sampling_frequency / 1000
     )
@@ -328,9 +326,7 @@ def compute_autoencoder_similarity(
     unit_ids = sorting_analyzer.unit_ids
     n_units = len(unit_ids)
 
-    peak_chans = templates_ext.get_data(outputs="Templates").get_main_channels(
-        peak_sign="both", outputs="index", with_dict=True
-    )
+    peak_chans = sorting_analyzer.get_main_channels(outputs="index", with_dict=True)
 
     # Calculate latent representations of spikes
     dataloader = DataLoader(spike_dataset, batch_size=128)
@@ -456,8 +452,7 @@ def _create_dataloaders(spikes, cl_ids, batch_size):
 
 
 def compute_snippet_size(analyzer: SortingAnalyzer, autoencoder_params: dict):
-    recording = analyzer.recording
-    sampling_frequency = recording.get_sampling_frequency()
+    sampling_frequency = analyzer.sampling_frequency
     ms_before = autoencoder_params.get("ms_before", 1 / 3)
     ms_after = autoencoder_params.get("ms_after", 1.0)
     num_samples_before = round(ms_before * sampling_frequency / 1000)
