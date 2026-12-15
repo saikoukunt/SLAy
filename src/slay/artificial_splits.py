@@ -140,10 +140,11 @@ def get_invalid_splits(split_analyzer, split_ids):
 
     # unit ids created by splitting (dtype-agnostic; works for int or str unit ids)
     new_split_unit_ids = [uid for pair in split_ids.values() for uid in pair]
-    split_quality_metrics = quality_metrics.loc[new_split_unit_ids]
-    split_quality_metrics.insert(
-        2, "sliding_rp_viol", smoothed_slid_rps.loc[new_split_unit_ids]
-    )
+    split_quality_metrics = quality_metrics.loc[new_split_unit_ids].copy()
+    # assign by name: the metrics table can have any number of columns
+    split_quality_metrics["sliding_rp_viol"] = smoothed_slid_rps.loc[
+        new_split_unit_ids
+    ]
 
     good_units = (
         (split_quality_metrics["snr"] > 2)
