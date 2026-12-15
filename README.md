@@ -52,7 +52,7 @@ We recommend using [uv](https://docs.astral.sh/uv/) to install SLAy. If you want
 ### Create a SortingAnalyzer
 To ensure compatibility with any recording hardware and spike sorter, SLAy operates on SpikeInterface's `SortingAnalyzer`. If your pipeline already uses SpikeInterface for preprocessing and sorting, you can create a `SortingAnalyzer` using the snippet below.
 
-**Note:** SLAy requires a sparse `SortingAnalyzer` (the default) where every unit has at least `num_chan` channels (default 8, set in `autoencoder_params`). We recommend `method="closest_channels"` with `num_channels` equal to `num_chan`, which guarantees this.
+**Note:** SLAy requires a sparse `SortingAnalyzer` (the default). Units with fewer sparse channels than `autoencoder_params["num_channels"]` (default 8) are skipped with a warning. We recommend `method="closest_channels"` with `num_channels` equal to `autoencoder_params["num_channels"]`, which guarantees every unit has enough channels.
 
 ```python
 sorting_analyzer = si.create_sorting_analyzer(
@@ -61,7 +61,7 @@ sorting_analyzer = si.create_sorting_analyzer(
     format="binary_folder",  # change if desired
     folder="/my_sorting_analyzer",
     method="closest_channels",  # sparsity, see note above
-    num_channels=8,  # must be >= autoencoder num_chan
+    num_channels=8,  # should be >= autoencoder_params["num_channels"]
     **job_kwargs,
 )
 ```
@@ -80,7 +80,7 @@ sorting_analyzer = si.create_sorting_analyzer(
     format="binary_folder",  # change if desired
     folder="/my_sorting_analyzer",
     method="closest_channels",  # sparsity, see note above
-    num_channels=8,  # must be >= autoencoder num_chan
+    num_channels=8,  # should be >= autoencoder_params["num_channels"]
     **job_kwargs,
 )
 ```
